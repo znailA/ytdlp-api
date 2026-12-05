@@ -1,5 +1,4 @@
 
-import os
 import socket
 import ipaddress
 from urllib.parse import urlparse
@@ -8,15 +7,6 @@ import yt_dlp
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
-
-API_KEY = os.environ.get("API_KEY", "")
-
-def authorize():
-    if not API_KEY:
-        return False
-
-    supplied = request.headers.get("X-API-Key", "")
-    return supplied == API_KEY
 
 
 def validate_url(url):
@@ -33,27 +23,18 @@ def validate_url(url):
     if not host:
         raise ValueError("Invalid hostname")
 
-    if host.lower() in ("localhost",):
-        raise ValueError("Local addresses are not allowed")
+    addresses = socket.getaddrinfo(
+        host, None, type=socket.SOCK_STREAM
+    )
 
-    try:
-        addresses = socket.getaddrinfo(
-            host, None, type=socket.SOCK_STREAM
-        )
+    if not addresses:
+        raise ValueError("Host could not be resolved")
 
-        if not addresses:
-            raise ValueError("Host could not be resolved")
+    for item in addresses:
+        ip = ipaddress.ip_address(item[4][0])
 
-        for item in addresses:
-            ip = ipaddress.ip_address(item[4][0])
-
-            if not ip.is_global:
-                raise ValueError("Private IP addresses are blocked")
-
-    except ValueError:
-        raise
-    except Exception:
-        raise ValueError("Could not validate destination host")
+        if not ip.is_global:
+            raise ValueError("Private IP addresses are blocked")
 
     return url
 
@@ -104,7 +85,8 @@ def video_result(info):
     if not best:
         candidates = [
             f for f in formats
-            if f["url"] and f["vcodec"] != "none"
+            if f["url"]
+            and f["vcodec"] != "none"
             and f["acodec"] != "none"
         ]
 
@@ -141,9 +123,10 @@ def video_result(info):
 @app.route("/", methods=["GET"])
 def home():
     return jsonify({
-        "name": "YT-DLP API",
-        "version": "1.0",
+        "name": "YT-DLP PRO API",
+        "version": "2.0",
         "status": "online",
+        "authentication": False,
         "endpoints": [
             "/api/info?url=",
             "/api/formats?url=",
@@ -154,12 +137,6 @@ def home():
 
 @app.route("/api/<action>", methods=["GET", "POST"])
 def api(action):
-
-    if not authorize():
-        return jsonify({
-            "success": False,
-            "error": "Unauthorized: Invalid API key"
-        }), 401
 
     if action not in ("info", "formats", "extract"):
         return jsonify({
